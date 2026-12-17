@@ -269,6 +269,40 @@ they do not yet have enough history. Their history is held in memory, so it
 starts over after a Home Assistant restart or integration reload. Slow-loss
 prediction also requires a temperature source.
 
+## A temperature-adjusted target is unavailable or still using the prior
+
+Set both **Reference pressure** and **Reference temperature** on that tire's
+device. They are desired inflation inputs, not automatically captured values
+or axle alarm limits. The adjusted target needs a valid mapped temperature no
+older than 15 minutes; deviation also needs pressure reported within 2 minutes
+of that temperature. Check source units, the profile units and any HA entity
+unit overrides. Source passthrough may remain available when a derived reading
+is too stale or unpaired.
+
+Download HAVRV integration diagnostics and inspect `tire_calibration`.
+`stationary_reason` explains mode/GPS/cooldown exclusions. Choose Storage or
+a Campsite mode and allow 60 minutes after movement/startup; Driving, Maintenance
+and unknown mode never train. A mapped GPS must remain valid, fresh and accurate
+to within 100 metres; no GPS mapping uses the explicit parked mode instead.
+GPS movement always vetoes parked mode. Do not select parked mode during travel.
+
+`fit_reason`, sample counts, spread and partial R² explain why the prior is
+still used. Several natural warming/cooling observations may be needed:
+temperature tracking time almost linearly cannot reliably be separated from
+slow pressure loss. The prior is intentional, not a learned-zero coefficient.
+Recorder must contain the selected sources, Operations mode and mapped GPS
+to seed a fit; exclusions, short retention or sparse unchanged reports can
+prevent historical training. The system can learn from future live reports
+without Recorder. `recorder_query_failed` is logged and is not empty success.
+
+The tire's recalibrate button preserves desired inputs and rebuilds only its
+fit from eligible history. It can legitimately obtain the same coefficient.
+Inspect `last_recalibration` for the outcome; absent/failed history leaves the
+prior plus future live learning. A storage restore error makes these new
+entities unavailable and prevents overwriting the damaged private calibration
+store; restore a valid Home Assistant backup or remove/recreate the profile
+after recording its configuration. Original TPMS sources are untouched.
+
 ## An All Tire Monitor comparison is unavailable
 
 Spreads need at least two usable comparable readings; outlier analysis needs

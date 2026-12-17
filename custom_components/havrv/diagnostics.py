@@ -83,4 +83,9 @@ async def async_get_config_entry_diagnostics(
         "entry_data": async_redact_data(dict(entry.data), TO_REDACT),
         "entry_options": async_redact_data(dict(entry.options), TO_REDACT),
         "platforms": [platform.value for platform in entry.runtime_data.platforms],
+        "tire_calibration": (
+            entry.runtime_data.tire_calibrations.diagnostics()
+            if entry.runtime_data.tire_calibrations is not None
+            else None
+        ),
     }

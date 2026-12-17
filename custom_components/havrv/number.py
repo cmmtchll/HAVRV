@@ -47,6 +47,7 @@ from .const import (
     UNIT_SYSTEM_METRIC,
 )
 from .tire import tire_positions
+from .tire_target import TireReferenceNumber
 from .tow import HavrvTowWeightNumber
 
 PARALLEL_UPDATES = 0
@@ -276,4 +277,9 @@ async def async_setup_entry(
             for description in _descriptions(entry)
         ]
         + [HavrvTowWeightNumber(entry)]
+        + [
+            TireReferenceNumber(entry, position, metric)
+            for position in tire_positions(entry.data)
+            for metric in ("pressure", "temperature")
+        ]
     )

@@ -53,6 +53,8 @@ from .power import POWER_BINARY_METRICS, power_numeric_metrics, power_sources
 from .powertrain import entity_keys as powertrain_entity_keys
 from .tank import TANK_DEFINITIONS, defined_tanks
 from .tire import tire_positions
+from .tire_calibration import TireCalibrations
+from .tire_calibration import storage_key as tire_calibration_storage_key
 from .websocket_api import async_register_commands, async_reload_profile
 
 if TYPE_CHECKING:
@@ -88,6 +90,7 @@ class HavrvRuntimeData:
     device_id: str | None = field(default=None, compare=False)
     chassis_history: ChassisHistory | None = field(default=None, compare=False)
     driven_profile: DrivenProfile | None = field(default=None, compare=False)
+    tire_calibrations: TireCalibrations | None = field(default=None, compare=False)
 
 
 type HavrvConfigEntry = ConfigEntry[HavrvRuntimeData]
@@ -182,6 +185,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HavrvConfigEntry) -> boo
 
     mappings = _entry_entity_mappings(entry)
     positions = tire_positions(data)
+    if positions:
+        entry.runtime_data.tire_calibrations = TireCalibrations(hass, entry)
+        await entry.runtime_data.tire_calibrations.async_load()
     _remove_stale_entities_and_devices(
         hass,
         entry,
@@ -203,6 +209,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HavrvConfigEntry) -> boo
         if entity_id.split(".", maxsplit=1)[0] in SUPPORTED_ENTITY_DOMAINS
     }
     platforms.add(Platform.SENSOR)
+    if positions:
+        platforms.add(Platform.BUTTON)
     if entry.options.get(CONF_OPERATIONS_SOURCES, {}).get("location"):
         platforms.add(Platform.DEVICE_TRACKER)
     platforms.add(Platform.SWITCH)
@@ -216,6 +224,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HavrvConfigEntry) -> boo
     await hass.config_entries.async_forward_entry_setups(
         entry, entry.runtime_data.platforms
     )
+    if entry.runtime_data.tire_calibrations is not None:
+        await entry.runtime_data.tire_calibrations.async_setup()
     driven_profile = entry.runtime_data.driven_profile = DrivenProfile(hass, entry)
     await driven_profile.async_setup()
     return True
@@ -231,6 +241,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: HavrvConfigEntry) -> bo
         await entry.runtime_data.chassis_history.async_save()
     if unloaded and entry.runtime_data.driven_profile is not None:
         await entry.runtime_data.driven_profile.async_save()
+    if unloaded and entry.runtime_data.tire_calibrations is not None:
+        await entry.runtime_data.tire_calibrations.async_close()
+        await entry.runtime_data.tire_calibrations.async_save()
     return unloaded
 
 
@@ -239,6 +252,9 @@ async def async_remove_entry(hass: HomeAssistant, entry: HavrvConfigEntry) -> No
     await Store[dict[str, object]](hass, 1, storage_key(entry.entry_id)).async_remove()
     await Store[dict[str, object]](
         hass, 1, driven_storage_key(entry.entry_id)
+    ).async_remove()
+    await Store[dict[str, object]](
+        hass, 1, tire_calibration_storage_key(entry.entry_id)
     ).async_remove()
 
 

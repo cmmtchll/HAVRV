@@ -80,6 +80,12 @@ choose existing entities, and configure optional tank and tire monitoring.
   Optional mapped GPS location (`device_tracker`), altitude, detected speed and
   direction of travel live on that same device. These are read-only sources,
   not calculated movement; see [Operations](docs/FEATURES.md#operations-device).
+- Adds per-tire reference pressure/temperature controls, a temperature-adjusted
+  target, signed actual-minus-target deviation and a recalibration button.
+  An explicit ideal-gas prior works immediately; bounded stationary history
+  learns the temperature response without redefining the inflation target.
+  Parked Operations mode, GPS movement veto and a 60-minute cooldown gate
+  learning, not live calculation. See [tire targets](docs/FEATURES.md#temperature-adjusted-tire-targets).
 - Maps optional cumulative distance, fuel used and engine hours to a **Chassis**
   device. It exposes totals and observed changes for 5m, 1h, 8h, 1d, 7d and
   30d, plus fuel per engine hour and driving economy. Persistent history

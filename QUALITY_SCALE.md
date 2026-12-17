@@ -68,11 +68,18 @@ implemented integration behavior, not just repository configuration.
   Boolean sources bypass percentage thresholds; unavailable sources
   remain unknown and fail data-presence checks.
 - An Operations device with a restorable operation-mode selector. The mode
-  does not yet change problem detection.
+  gates stationary tire learning without changing existing problem detection.
   Optional event-driven GPS tracker, altitude, detected speed and direction
   mappings share Operations, with stable identities, profile units, native
   options recovery, invalid-source handling and redacted travel configuration.
   Direction is source-provided degrees, never calculated motion.
+- Per-tire persistent reference pressure/temperature controls, adjusted target
+  and signed deviation sensors and a recalibration button. Bounded Recorder
+  bootstrap and incremental stationary statistics learn a temperature-only
+  coefficient with a separate drift term, explicit physical prior and diagnostic
+  fit/motion/rejection outcomes. Parked Operations mode, optional mapped GPS
+  movement veto and a 60-minute cooldown gate learning. Current source freshness
+  and pairing checks remain separate from passthrough and existing alarms.
 - Optional Engine, Transmission and Fuel virtual devices with independent
   management sections, numeric/helper/template and textual gear sources,
   profile-unit readings, configurable freshness and optional low/high

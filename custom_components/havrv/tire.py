@@ -413,6 +413,8 @@ def pressure_in_profile_units(
     """Convert pressure to the profile's configured unit."""
     if unit is None:
         return value
+    if not isinstance(unit, str):
+        return None
     normalized_unit = unit.casefold()
     if measurement_system == UNIT_SYSTEM_METRIC:
         if normalized_unit in ("kpa", "kilopascals"):
@@ -445,6 +447,8 @@ def temperature_in_profile_units(
     """Convert temperature to the profile's configured unit."""
     if unit is None:
         return value
+    if not isinstance(unit, str):
+        return None
     normalized_unit = unit.casefold()
     if measurement_system == UNIT_SYSTEM_METRIC:
         if normalized_unit in ("°c", "c", "°celsius", "celsius"):

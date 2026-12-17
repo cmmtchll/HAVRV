@@ -321,6 +321,34 @@ When tire positions are configured, HAVRV also creates an **All Tire Monitor**
 device for axle comparisons. See the [feature guide](FEATURES.md) for details
 on its readings and the built-in pressure-trend predictors.
 
+### Set a temperature-adjusted tire target
+
+Open each tire under **Settings → Devices & services → HAVRV → Devices**.
+In its Configuration section set **Reference pressure** and **Reference
+temperature**, for example 100 psi at 70 F. Neither input has a guessed inflation
+default. These per-tire controls persist immediately without applying a
+management-panel draft or reloading the profile; their values use the RV
+profile's units and are separate from axle alarm limits.
+
+Map both pressure and temperature to use **Temperature-adjusted pressure
+deviation**; **Temperature-adjusted target pressure** needs only temperature.
+An ideal-gas prior provides a target immediately once the inputs and required
+sources are valid. Negative deviation means actual pressure is below target.
+
+For learning, explicitly choose Storage or a Campsite mode on **Operations**.
+If you map Operations GPS, valid fresh fixes must not show movement. After a
+60-minute cooldown, coherent stationary pairs train the internal coefficient.
+No GPS mapping means the explicit parked mode supplies stationary evidence;
+unknown mode or stale mapped GPS never does. Leave Driving selected while
+traveling. Live targets still calculate while driving, without training.
+Use **Recalibrate temperature response** on the tire to reset/rebuild its fit
+from eligible recent history without changing its desired inputs.
+
+See [temperature-adjusted targets](FEATURES.md#temperature-adjusted-tire-targets)
+for the seven-day history window, fit requirements, diagnostics, fallback
+behavior and limits. Existing profiles gain unset inputs; original readings
+and alarm semantics do not change.
+
 ## 6. Check your setup
 
 For optional travel readings, open the integration gear's management panel and

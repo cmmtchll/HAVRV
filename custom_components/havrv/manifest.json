@@ -1,7 +1,7 @@
 {
   "domain": "havrv",
   "name": "HAVRV",
-  "after_dependencies": ["frontend", "http"],
+  "after_dependencies": ["frontend", "http", "recorder"],
   "codeowners": ["@cmmtchll"],
   "config_flow": true,
   "documentation": "https://github.com/cmmtchll/HAVRV/blob/main/README.md",
