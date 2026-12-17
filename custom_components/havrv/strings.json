@@ -544,6 +544,12 @@
   },
   "entity": {
     "number": {
+      "tire_reference_pressure": {
+        "name": "Reference pressure"
+      },
+      "tire_reference_temperature": {
+        "name": "Reference temperature"
+      },
       "tow_weight": {
         "name": "Weight"
       },
@@ -612,6 +618,12 @@
       }
     },
     "sensor": {
+      "tire_adjusted_target": {
+        "name": "Temperature-adjusted target pressure"
+      },
+      "tire_adjusted_deviation": {
+        "name": "Temperature-adjusted pressure deviation"
+      },
       "chassis_total_distance": { "name": "Total distance driven" },
       "chassis_total_fuel": { "name": "Total fuel used" },
       "chassis_total_engine_hours": { "name": "Total engine operating hours" },
@@ -797,6 +809,11 @@
       },
       "power_nominal_capacity": {
         "name": "Nominal capacity"
+      }
+    },
+    "button": {
+      "tire_recalibrate": {
+        "name": "Recalibrate temperature response"
       }
     },
     "binary_sensor": {

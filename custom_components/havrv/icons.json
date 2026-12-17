@@ -1,6 +1,11 @@
 {
   "entity": {
+    "button": {
+      "tire_recalibrate": { "default": "mdi:refresh" }
+    },
     "number": {
+      "tire_reference_pressure": { "default": "mdi:gauge" },
+      "tire_reference_temperature": { "default": "mdi:thermometer" },
       "tow_weight": {
         "default": "mdi:weight"
       },
@@ -27,6 +32,8 @@
       }
     },
     "sensor": {
+      "tire_adjusted_target": { "default": "mdi:gauge" },
+      "tire_adjusted_deviation": { "default": "mdi:delta" },
       "chassis_total_distance": { "default": "mdi:counter" },
       "chassis_total_fuel": { "default": "mdi:gas-station" },
       "chassis_total_engine_hours": { "default": "mdi:engine" },

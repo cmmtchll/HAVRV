@@ -121,6 +121,7 @@ from .tire import (
     tire_monitor_spread,
     tire_positions,
 )
+from .tire_target import TireAdjustedSensor
 
 PARALLEL_UPDATES = 0
 
@@ -1405,6 +1406,13 @@ async def async_setup_entry(
             HavrvTireSensor(entry, position, metric)
             for position in tire_positions(entry.data)
             for metric in ("pressure", "temperature", "battery")
+        ]
+    )
+    async_add_entities(
+        [
+            TireAdjustedSensor(entry, position, key)
+            for position in tire_positions(entry.data)
+            for key in ("adjusted_target", "adjusted_deviation")
         ]
     )
     async_add_entities(

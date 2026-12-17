@@ -12,10 +12,10 @@ an RV overview dashboard, and a separate driven-profile analysis widget.
 Notifications, integration-specific triggers and conditions, and physical-device
 discovery are not implemented. No Home Assistant quality tier is claimed.
 
-**Current release: 0.7.0.** Optional Engine, Transmission and Fuel devices add
-live readings, configurable freshness and advisory limits, with dense dashboard
-instruments, trends and observation ages. See
-[powertrain readings and limits](docs/FEATURES.md#powertrain-readings-and-limits).
+**Current release: 0.7.1.** Per-tire reference pressure and temperature controls
+add temperature-adjusted targets and signed deviations, with stationary
+temperature-response learning, recalibration and diagnostics. See
+[temperature-adjusted tire targets](docs/FEATURES.md#temperature-adjusted-tire-targets).
 
 A separate driven-profile widget adds terrain/fuel
 visualization, recorded-time markers, 1h/8h/1d ranges and saved trips using only
@@ -80,6 +80,12 @@ choose existing entities, and configure optional tank and tire monitoring.
   Optional mapped GPS location (`device_tracker`), altitude, detected speed and
   direction of travel live on that same device. These are read-only sources,
   not calculated movement; see [Operations](docs/FEATURES.md#operations-device).
+- Adds per-tire reference pressure/temperature controls, a temperature-adjusted
+  target, signed actual-minus-target deviation and a recalibration button.
+  An explicit ideal-gas prior works immediately; bounded stationary history
+  learns the temperature response without redefining the inflation target.
+  Parked Operations mode, GPS movement veto and a 60-minute cooldown gate
+  learning, not live calculation. See [tire targets](docs/FEATURES.md#temperature-adjusted-tire-targets).
 - Maps optional cumulative distance, fuel used and engine hours to a **Chassis**
   device. It exposes totals and observed changes for 5m, 1h, 8h, 1d, 7d and
   30d, plus fuel per engine hour and driving economy. Persistent history

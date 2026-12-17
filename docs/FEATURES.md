@@ -431,7 +431,8 @@ The management panel's **Operations** source page optionally maps:
   90 east). Select a source that actually reports travel bearing/course, not
   a compass heading unless that is the reading you intend to expose. HAVRV
   neither calculates a course from GPS fixes nor normalizes headings, converts
-  compass labels, detects motion, or changes the operation mode.
+  compass labels or changes the operation mode. Tire calibration separately
+  uses GPS displacement as a veto against learning while moving.
 
 All four mappings are independent and optional, with no assumed sources or
 default readings. Missing, unavailable, non-finite, invalid or incompatible
@@ -447,8 +448,9 @@ selector: Storage, Driving, Campsite full service, Campsite minimal, or
 Maintenance. HAVRV does not detect the mode; choose it manually or from an
 automation with the `select.select_option` action. The mode is unset until
 first selected, and the last selection is restored after a restart or reload.
-The mode is informational for now: tank and tire problem detection does not
-change with it, but automations and dashboards can use it.
+Tank and existing tire problem detection do not change with the mode.
+Temperature-response learning requires an explicitly parked mode as described
+below; automations and dashboards can also use it.
 
 ## Tire entities
 
@@ -503,6 +505,88 @@ See [tire trends and reception age](DASHBOARD.md#tire-trends-and-reception-age).
 Tire readings are read-only mirrors. HAVRV does not discover or control TPMS
 hardware. Tire problem entities do not send notifications and do not replace
 manufacturer-recommended cold inflation pressures or professional inspection.
+
+### Temperature-adjusted tire targets
+
+Each tire device has **Reference pressure** and **Reference temperature** number
+controls, **Temperature-adjusted target pressure** and **Temperature-adjusted
+pressure deviation** sensors, and a **Recalibrate temperature response** button.
+The controls describe a desired gauge pressure *at* a temperature, not readings
+to capture automatically. Both start unset: HAVRV cannot infer the correct
+inflation for a tire or load. Set them in the tire device's Configuration
+section, independently of the axle alarm limits. They persist without a profile
+reload and retain their physical values when profile units change.
+
+Deviation is **actual pressure minus adjusted target**: negative is below the
+temperature-adjusted target. Both sensors use the profile's pressure unit and
+respect explicit HA per-entity unit overrides. The target needs a fresh mapped
+temperature; deviation additionally needs a fresh, time-matched pressure.
+Numeric sensors, numbers, input-number helpers and templates in those domains
+are accepted, just as for tire passthrough. Unitless helpers follow the profile.
+Sources older than 15 minutes or pairs more than 2 minutes apart are not current;
+invalid/missing sources never become zero readings.
+
+The initial model is an ideal-gas prior using **absolute Kelvin and absolute
+pressure**: `target_gauge = (reference_gauge + atmosphere) *
+(current_K / reference_K)^coefficient - atmosphere`. Atmosphere is an explicit
+approximation of 101.325 kPa; altitude/weather and tire-volume changes are not
+measured. The coefficient starts at 1. For example, 100 psi at 70 F predicts
+about 102.17 psi at 80 F under this prior, not a hardcoded 104 psi. A learned
+response can differ. The coefficient is internal; the sensor attributes
+distinguish `ideal_gas_prior` from `learned`.
+
+Learning is separate from live calculation. Live targets continue while
+driving, but training requires **Storage**, **Campsite full service**, or
+**Campsite minimal**, continuously observed for **60 minutes**. Driving,
+Maintenance and an unset mode block training. When GPS is mapped in Operations,
+missing/stale/invalid fixes pause learning; movement beyond the greater of
+50 metres and the sum of the fixes' accuracy estimates restarts cooldown.
+Accuracy above 100 metres is rejected, and an omitted accuracy uses a
+conservative 50-metre estimate. Without a GPS mapping, the explicit parked mode
+is the stationary evidence: keep it accurate or automate it. GPS jitter, small
+movements inside its uncertainty, and unreported travel cannot reliably be
+distinguished. Cooldown restarts after reload/restart.
+
+On first use or source remapping, one Recorder query retrieves only the required
+source, operation-mode and optional GPS histories for the preceding **7 days**.
+It runs on Recorder's executor, not the event loop. Calibration then maintains
+bounded local sufficient statistics, at most one coherent pair per **5 minutes**
+and **64 stationary/day segments** per tire; no history query runs on sensor
+updates. Recorder excludes/retention and unchanged reports can leave historical
+gaps; missing evidence is never treated as stationary. Without Recorder or
+usable history, live stationary learning still works with the prior meanwhile.
+Replay is capped at 100,000 selected history states; exceeding it is an explicit
+diagnostic failure and leaves live learning available rather than processing
+an unbounded backlog.
+
+Each segment fits log absolute pressure against log temperature while removing
+its intercept and a separate linear-in-time pressure drift. Thus the learned
+coefficient never changes the reference pressure or normalizes a sustained loss
+back to zero. A usable segment needs at least 12 samples, 2 hours and a 5 K
+temperature spread. Temperature must vary independently of time (at least
+0.5 K-equivalent residual variation); monotonically confounded cooling/loss may
+remain unlearnable. A fit additionally needs partial R² of at least 0.8 and a
+coefficient between 0.25 and 2. Pressure steps beyond a 2% absolute-pressure
+residual split segments to reject refills and outliers. These are conservative
+learning gates, not tire safety limits or a guarantee of leak discrimination.
+Expired, insufficient or poor fits use the physical prior explicitly.
+
+**Recalibrate temperature response** resets only that tire's fit, replays eligible
+Recorder history, and retains both desired inputs. It does not inflate a tire,
+change alarms, or automatically declare the current pressure correct. Old
+eligible history may produce the same coefficient again. If history is absent
+or the query fails, the reset leaves the prior and live learning; diagnostics
+show that outcome and query failures are logged. Fits and inputs persist across
+restart; source changes discard affected fit statistics, not desired inputs.
+Removing the profile deletes its private calibration data, not Recorder history.
+
+Integration diagnostics expose the model/prior, coefficient and its units,
+sample/window counts, temperature spread, fit/rejection reasons, partial R²,
+stationary/cooldown state, history status and latest recalibration outcome.
+They do not export GPS coordinates, source IDs, raw observation history or
+desired inflation values. This is advisory compensation based on the TPMS
+temperature reading, which may lag or differ from air temperature; it does not
+replace manufacturer inflation procedures, existing alarms or inspections.
 
 ### Pressure-trend predictors
 
