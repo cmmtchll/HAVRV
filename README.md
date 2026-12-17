@@ -12,10 +12,10 @@ an RV overview dashboard, and a separate driven-profile analysis widget.
 Notifications, integration-specific triggers and conditions, and physical-device
 discovery are not implemented. No Home Assistant quality tier is claimed.
 
-**Current release: 0.7.0.** Optional Engine, Transmission and Fuel devices add
-live readings, configurable freshness and advisory limits, with dense dashboard
-instruments, trends and observation ages. See
-[powertrain readings and limits](docs/FEATURES.md#powertrain-readings-and-limits).
+**Current release: 0.7.1.** Per-tire reference pressure and temperature controls
+add temperature-adjusted targets and signed deviations, with stationary
+temperature-response learning, recalibration and diagnostics. See
+[temperature-adjusted tire targets](docs/FEATURES.md#temperature-adjusted-tire-targets).
 
 A separate driven-profile widget adds terrain/fuel
 visualization, recorded-time markers, 1h/8h/1d ranges and saved trips using only

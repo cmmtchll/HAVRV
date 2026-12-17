@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.7.1
+
+- Add persistent per-tire reference pressure and temperature controls,
+  temperature-adjusted target pressure and signed actual-minus-target deviation
+  sensors, and a recalibration button on each tire device.
+- Begin with an explicit ideal-gas prior and learn an internal temperature
+  coefficient from bounded stationary history, separating gradual pressure
+  drift from temperature response without redefining the desired inflation.
+- Gate learning with parked Operations mode, an optional mapped-GPS movement
+  veto and a 60-minute cooldown; keep live targets available while driving.
+- Expose calibration readiness, fit quality, rejected observations and reset
+  outcomes in diagnostics. Preserve inputs and statistics across restarts,
+  honor profile units, and leave existing readings and alarms unchanged.
+
 ## 0.7.0
 
 - Add optional Engine, Transmission and Fuel virtual devices with dedicated
