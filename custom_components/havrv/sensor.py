@@ -120,6 +120,7 @@ from .tire import (
     tire_monitor_readings,
     tire_monitor_spread,
     tire_positions,
+    tire_timestamp,
 )
 from .tire_target import TireAdjustedSensor
 
@@ -852,23 +853,6 @@ class HavrvTankHistorySensor(HavrvTankDerivedSensor, RestoreEntity):
         self._last_percent = self._percent()
 
 
-def _tire_timestamp(value: object) -> datetime | None:
-    """Accept only actual timezone-aware timestamps that are not in the future."""
-    if not isinstance(value, str):
-        return None
-    try:
-        timestamp = dt_util.parse_datetime(value)
-    except ValueError:
-        return None
-    if (
-        timestamp is None
-        or timestamp.utcoffset() is None
-        or timestamp > dt_util.utcnow()
-    ):
-        return None
-    return timestamp
-
-
 class HavrvTireLastReceivedSensor(HavrvTireEntity, SensorEntity):
     """Mirror an explicitly mapped reception timestamp, never a pressure update."""
 
@@ -889,7 +873,7 @@ class HavrvTireLastReceivedSensor(HavrvTireEntity, SensorEntity):
         if source is None or source.partition(".")[0] != "sensor":
             return None
         state = self._source_state(TIRE_LAST_RECEIVED)
-        return None if state is None else _tire_timestamp(state.state)
+        return None if state is None else tire_timestamp(state.state)
 
     @property
     def available(self) -> bool:
@@ -933,7 +917,7 @@ class HavrvTireSensor(HavrvTireEntity, SensorEntity, RestoreEntity):
             source = source_entity_id(self._entry, self._position, self._metric)
             value = attributes.get("last_valid_value")
             unit = attributes.get("last_valid_unit")
-            timestamp = _tire_timestamp(attributes.get("last_valid_time"))
+            timestamp = tire_timestamp(attributes.get("last_valid_time"))
             converter = (
                 PressureConverter
                 if self._metric == TIRE_PRESSURE

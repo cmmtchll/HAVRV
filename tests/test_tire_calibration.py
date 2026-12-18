@@ -7,6 +7,7 @@ from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.core import Event as HassEvent
 from homeassistant.core import State
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
@@ -33,9 +34,10 @@ from custom_components.havrv.tire_target import TireReferenceNumber
 
 PRESSURE = "number.template_radio_pressure"
 TEMPERATURE = "input_number.radio_temperature"
+RECEPTION = "sensor.radio_last_received"
 
 
-def profile(units="us_customary", gps=False):
+def profile(units="us_customary", gps=False, reception=False):
     """Create nonuniform source mappings, including helper and template domains."""
     return MockConfigEntry(
         domain=DOMAIN,
@@ -51,6 +53,7 @@ def profile(units="us_customary", gps=False):
             "tire_entity_mappings": {
                 "front_left_pressure": PRESSURE,
                 "front_left_temperature": TEMPERATURE,
+                **({"front_left_last_received": RECEPTION} if reception else {}),
             },
             "operations_sources": {"location": "device_tracker.gps"} if gps else {},
         },
@@ -402,6 +405,249 @@ async def test_incremental_reports_pairing_and_stationary_exclusion(hass, freeze
     assert controller.gate.reason == "operation_mode_not_parked"
 
 
+async def test_packet_reception_keeps_unchanged_values_current(hass, freezer):
+    """Unchanged TPMS channels stay available only while their tire receives data."""
+    freezer.move_to("2026-03-01T00:00:00Z")
+    sources(hass, pressure=101.2, temperature=60.8)
+    hass.states.async_set(RECEPTION, dt_util.utcnow().isoformat())
+    entry = profile(reception=True)
+    controller = await setup(hass, entry)
+    await reference(hass, entry, pressure=105, temperature=70)
+    target_id = entity_id(hass, entry, "sensor", "adjusted_target")
+    deviation_id = entity_id(hass, entry, "sensor", "adjusted_deviation")
+    target = float(hass.states.get(target_id).state)
+    assert target == pytest.approx(
+        (105 + ATMOSPHERE_KPA / 6.894757293168) * ((60.8 + 459.67) / (70 + 459.67))
+        - ATMOSPHERE_KPA / 6.894757293168
+    )
+    initial_report = hass.states.get(TEMPERATURE).last_reported
+    entry.runtime_data.operation_mode = "storage"
+    controller.capture()
+    for _ in range(25):
+        freezer.tick(timedelta(minutes=5))
+        hass.states.async_set(RECEPTION, dt_util.utcnow().isoformat())
+        await hass.async_block_till_done()
+        assert float(hass.states.get(target_id).state) == pytest.approx(target)
+        assert float(hass.states.get(deviation_id).state) == pytest.approx(
+            101.2 - target
+        )
+    assert hass.states.get(TEMPERATURE).last_reported == initial_report
+    model = controller.models["front_left"]
+    assert len(model.windows) == 1
+    assert model.windows[0].count >= 12
+    assert not model.rejected
+    freezer.tick(timedelta(minutes=5))
+    hass.states.async_set(PRESSURE, "100.8", {"unit_of_measurement": "psi"})
+    hass.states.async_set(RECEPTION, dt_util.utcnow().isoformat())
+    await hass.async_block_till_done()
+    assert float(hass.states.get(deviation_id).state) == pytest.approx(100.8 - target)
+    fit = controller.diagnostics()["tires"]["front_left"]
+    assert fit["freshness_basis"] == "last_received"
+    assert fit["availability"] == {"target": "ready", "deviation": "ready"}
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    assert RECEPTION not in str(diagnostics)
+    freezer.tick(timedelta(minutes=16))
+    controller.capture()
+    assert hass.states.get(target_id).state == "unavailable"
+    assert hass.states.get(deviation_id).state == "unavailable"
+    assert hass.states.get(deviation_id).attributes["availability_reason"] == (
+        "pressure_observation_stale_or_future"
+    )
+    assert hass.states.get(deviation_id).attributes["calibration_model"] == (
+        "ideal_gas_prior"
+    )
+
+
+async def test_packet_clock_cannot_refresh_another_tires_unpaired_sources(
+    hass, freezer
+):
+    """Unmapped tires retain their own source-age and pairing requirements."""
+    freezer.move_to("2026-03-01T00:00:00Z")
+    sources(hass)
+    hass.states.async_set(RECEPTION, dt_util.utcnow().isoformat())
+    base = profile(reception=True)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=3,
+        data=base.data,
+        options={
+            **base.options,
+            "tire_entity_mappings": {
+                **base.options["tire_entity_mappings"],
+                "front_right_pressure": PRESSURE,
+                "front_right_temperature": TEMPERATURE,
+            },
+        },
+    )
+    controller = await setup(hass, entry)
+    await reference(hass, entry)
+    await controller.async_set_reference("front_right", "pressure", 700)
+    await controller.async_set_reference("front_right", "temperature", 293.15)
+    left = entity_id(hass, entry, "sensor", "adjusted_deviation")
+    right = entity_id(
+        hass, entry, "sensor", "adjusted_deviation", position="front_right"
+    )
+    assert hass.states.get(right).state != "unavailable"
+    freezer.tick(timedelta(minutes=5))
+    hass.states.async_set(PRESSURE, "104", {"unit_of_measurement": "psi"})
+    hass.states.async_set(RECEPTION, dt_util.utcnow().isoformat())
+    await hass.async_block_till_done()
+    assert hass.states.get(left).state != "unavailable"
+    assert hass.states.get(right).state == "unavailable"
+    assert hass.states.get(right).attributes["availability_reason"] == (
+        "source_timestamp_skew"
+    )
+    freezer.tick(timedelta(minutes=16))
+    hass.states.async_set(RECEPTION, dt_util.utcnow().isoformat())
+    await hass.async_block_till_done()
+    assert hass.states.get(left).state != "unavailable"
+    assert hass.states.get(right).state == "unavailable"
+    assert hass.states.get(right).attributes["availability_reason"] == (
+        "pressure_observation_stale_or_future"
+    )
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [None, "unknown", "unavailable", "2026-03-01T00:00:00", "2026-03-01T01:00:00Z"],
+)
+async def test_packet_clock_must_be_present_valid_and_not_future(
+    hass, freezer, timestamp
+):
+    """A bad mapped clock cannot fall back to fresh raw numerical reports."""
+    freezer.move_to("2026-03-01T00:00:00Z")
+    sources(hass)
+    if timestamp is not None:
+        hass.states.async_set(RECEPTION, timestamp)
+    entry = profile(reception=True)
+    controller = await setup(hass, entry)
+    await reference(hass, entry)
+    deviation_id = entity_id(hass, entry, "sensor", "adjusted_deviation")
+    assert hass.states.get(deviation_id).state == "unavailable"
+    assert (
+        "reception_timestamp_missing_or_invalid"
+        in (hass.states.get(deviation_id).attributes["availability_reason"])
+    )
+    hass.states.async_set(RECEPTION, dt_util.utcnow().isoformat())
+    await hass.async_block_till_done()
+    assert hass.states.get(deviation_id).state != "unavailable"
+    hass.states.async_set(PRESSURE, "unavailable")
+    await hass.async_block_till_done()
+    assert hass.states.get(deviation_id).state == "unavailable"
+    assert hass.states.get(deviation_id).attributes["availability_reason"] == (
+        "pressure_source_unavailable_or_nonnumeric"
+    )
+    assert (
+        controller.diagnostics()["tires"]["front_left"]["availability"]["target"]
+        == "ready"
+    )
+
+
+async def test_source_events_are_batched_and_unload_cancels_pending_capture(hass):
+    """A source-event batch publishes once and cannot finish after entry unload."""
+    sources(hass)
+    entry = profile(reception=True)
+    controller = await setup(hass, entry)
+    await reference(hass, entry)
+    with patch.object(controller, "capture", wraps=controller.capture) as capture:
+        sources(hass, pressure=104, temperature=82)
+        hass.states.async_set(RECEPTION, dt_util.utcnow().isoformat())
+        await hass.async_block_till_done()
+        assert capture.call_count == 1
+    controller._event(HassEvent("state_changed", {"entity_id": PRESSURE}))
+    pending = controller._pending
+    assert pending is not None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert pending.cancelled()
+    assert controller._pending is None
+
+
+async def test_packet_clock_identity_preserves_inputs_and_rebuilds_old_fits(hass):
+    """Adding/remapping packet timing resets dependent fits, not desired inputs."""
+    entry = profile()
+    controller = await setup(hass, entry)
+    model = trained_model()
+    model.pressure, model.temperature = 700, 293.15
+    controller.models["front_left"] = model
+    saved = deepcopy(controller.serialize())
+    for mapping in saved["sources"].values():
+        mapping.pop("last_received")
+    legacy = TireCalibrations(hass, entry)
+    with patch.object(legacy.store, "async_load", return_value=saved):
+        await legacy.async_load()
+    assert legacy.error is None
+    assert legacy.models["front_left"].coefficient == pytest.approx(1.5)
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            "tire_entity_mappings": {
+                **entry.options["tire_entity_mappings"],
+                "front_left_last_received": RECEPTION,
+            },
+        },
+    )
+    changed = TireCalibrations(hass, entry)
+    with patch.object(changed.store, "async_load", return_value=saved):
+        await changed.async_load()
+    assert changed.error is None
+    assert not changed.models["front_left"].windows
+    assert changed.models["front_left"].pressure == 700
+    assert changed.models["front_left"].temperature == 293.15
+
+
+async def test_recorder_changed_only_channels_and_packet_clock(hass, freezer):
+    """Replay packet-timed quantized values without stale/skew fragmentation."""
+    freezer.move_to("2026-03-02T00:00:00Z")
+    entry = profile(reception=True)
+    controller = await setup(hass, entry)
+    start = dt_util.utcnow() - timedelta(hours=14)
+    history = [
+        State(controller._mode_id, "storage", last_updated=start, last_reported=start)
+    ]
+    previous = {}
+    for index in range(145):
+        stamp = start + timedelta(minutes=5 * index)
+        celsius = 20 + round(8 * math.sin(index / 144 * 2 * math.pi))
+        pressure = (
+            round(
+                (
+                    (700 + ATMOSPHERE_KPA) * ((celsius + 273.15) / 293.15) ** 1.7
+                    - ATMOSPHERE_KPA
+                )
+                / 2.5
+            )
+            * 2.5
+        )
+        # Reception can be recorded before either changed numerical channel.
+        for source, value, attrs in (
+            (RECEPTION, stamp.isoformat(), {}),
+            (PRESSURE, str(pressure), {"unit_of_measurement": "kPa"}),
+            (TEMPERATURE, str(celsius), {"unit_of_measurement": "°C"}),
+        ):
+            if previous.get(source) == value:
+                continue
+            previous[source] = value
+            history.append(
+                State(source, value, attrs, last_updated=stamp, last_reported=stamp)
+            )
+    executor = AsyncMock(return_value=history)
+    recorder = type("Recorder", (), {"async_add_executor_job": executor})()
+    hass.config.components.add("recorder")
+    with patch(
+        "custom_components.havrv.tire_calibration.get_instance", return_value=recorder
+    ):
+        await controller._history()
+    hass.config.components.remove("recorder")
+    assert RECEPTION in executor.call_args.args[0].args[3]
+    model = controller.models["front_left"]
+    assert model.reason == "learned"
+    assert model.coefficient == pytest.approx(1.7, abs=0.01)
+    assert len(model.windows) == 1
+    assert model.windows[0].count > 100
+    assert not model.rejected
+
+
 async def test_real_mode_and_gps_events_override_parked_evidence(hass, freezer):
     """Actual mode/GPS subscriptions gate learning and retain no coordinates."""
     freezer.move_to("2026-03-01T00:00:00Z")
@@ -439,6 +685,11 @@ async def test_real_mode_and_gps_events_override_parked_evidence(hass, freezer):
         "device_tracker.gps",
         "home",
         {"latitude": 40.01, "longitude": -90, "gps_accuracy": 5},
+    )
+    hass.states.async_set(
+        "device_tracker.gps",
+        "home",
+        {"latitude": 40, "longitude": -90, "gps_accuracy": 5},
     )
     await hass.async_block_till_done()
     sources(hass)

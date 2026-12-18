@@ -800,6 +800,7 @@ async def test_reconfigure_flow_updates_profile_and_preserves_mappings(
     assert entry.options[CONF_ENTITY_MAPPINGS] == {"water": ["binary_sensor.tank_low"]}
     assert entry.data[CONF_OVERALL_HEIGHT] == 12.5
     assert entry.data[CONF_TAG_AXLE_PRESENT] is True
+    await hass.async_block_till_done()
     assert entry.runtime_data.overall_height == 12.5
     assert entry.runtime_data.tag_axle_present is True
     assert await hass.config_entries.async_unload(entry.entry_id)

@@ -29,13 +29,19 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.location import distance
 from sqlalchemy.exc import SQLAlchemyError
 
-from .const import CONF_OPERATIONS_SOURCES, DOMAIN, UNIT_SYSTEM_METRIC
+from .const import (
+    CONF_OPERATIONS_SOURCES,
+    DOMAIN,
+    TIRE_LAST_RECEIVED,
+    UNIT_SYSTEM_METRIC,
+)
 from .operations import finite_number
 from .tire import (
     pressure_in_profile_units,
     source_entity_id,
     temperature_in_profile_units,
     tire_positions,
+    tire_timestamp,
 )
 
 if TYPE_CHECKING:
@@ -299,7 +305,7 @@ class TireCalibrations:
         self.sources = {
             position.key: {
                 metric: source_entity_id(entry, position, metric)
-                for metric in ("pressure", "temperature")
+                for metric in ("pressure", "temperature", TIRE_LAST_RECEIVED)
             }
             for position in self.positions
         }
@@ -319,6 +325,7 @@ class TireCalibrations:
         self.history_selection: dict[str, Any] = {}
         self._subscriptions: list[Callable[[], None]] = []
         self._recalibration_task: Task[Any] | None = None
+        self._pending: Task[None] | None = None
 
     async def async_load(self) -> None:
         """Restore validated inputs and matching fit statistics before entities."""
@@ -356,8 +363,13 @@ class TireCalibrations:
                     ):
                         raise ValueError("invalid reference input")
                     setattr(model, field_name, value)
+                saved_sources = saved.get("sources", {}).get(key, {})
                 if (
-                    saved.get("sources", {}).get(key) != self.sources[key]
+                    not isinstance(saved_sources, dict)
+                    or any(
+                        saved_sources.get(metric) != source
+                        for metric, source in self.sources[key].items()
+                    )
                     or saved.get("gps") != self.gps_id
                 ):
                     continue
@@ -446,6 +458,9 @@ class TireCalibrations:
     def _cancel(self) -> None:
         """Prevent callbacks from publishing after unload."""
         self._active = False
+        if self._pending is not None:
+            self._pending.cancel()
+            self._pending = None
         if (
             self._recalibration_task is not None
             and self._recalibration_task is not current_task()
@@ -457,16 +472,31 @@ class TireCalibrations:
 
     async def async_close(self) -> None:
         """Cancel and join an in-flight replay before another entry can restore."""
-        task = self._recalibration_task
+        tasks = (self._recalibration_task, self._pending)
         self._cancel()
-        if task is not None and task is not current_task():
-            with suppress(CancelledError):
-                await task
+        for task in tasks:
+            if task is not None and task is not current_task():
+                with suppress(CancelledError):
+                    await task
 
     @callback
-    def _event(self, _event: Event[Any]) -> None:
-        """Observe real reports, including unchanged numeric and GPS values."""
-        self.capture()
+    def _event(self, event: Event[Any]) -> None:
+        """Batch tire publications without coalescing away a motion veto."""
+        if not self._active:
+            return
+        if event.data["entity_id"] in (self._mode_id, self.gps_id):
+            self.capture()
+        elif self._pending is None:
+            self._pending = self.hass.async_create_task(self._capture_pending())
+
+    async def _capture_pending(self) -> None:
+        """Observe the completed event-loop batch rather than partial source pairs."""
+        try:
+            await sleep(0)
+            self.capture()
+        finally:
+            if self._pending is current_task():
+                self._pending = None
 
     @callback
     def _tick(self, _now: datetime) -> None:
@@ -516,22 +546,34 @@ class TireCalibrations:
         self, key: str, states: dict[str, State], now: float
     ) -> tuple[float, float, float] | None:
         """Normalize fresh coherent measurements into kPa gauge and absolute K."""
+        return self._read_pair(key, states, now)[0]
+
+    def _read_pair(
+        self, key: str, states: dict[str, State], now: float
+    ) -> tuple[tuple[float, float, float] | None, str]:
+        """Share pairing validation and its explicit failure reason."""
         values: list[float] = []
         times: list[float] = []
         for metric in ("pressure", "temperature"):
-            reading = self.read_value(key, metric, states, now)
+            reading, reason = self._read_value(key, metric, states, now)
             if reading is None:
-                return None
+                return None, f"{metric}_{reason}"
             values.append(reading[0])
             times.append(reading[1])
         if abs(times[0] - times[1]) > PAIR_SKEW_SECONDS:
-            return None
-        return values[0], values[1], min(times)
+            return None, "source_timestamp_skew"
+        return (values[0], values[1], min(times)), "ready"
 
     def read_value(
         self, key: str, metric: str, states: dict[str, State], now: float
     ) -> tuple[float, float] | None:
-        """Read a fresh canonical source value and its real report time."""
+        """Read a canonical value timed by its tire's reception or source report."""
+        return self._read_value(key, metric, states, now)[0]
+
+    def _read_value(
+        self, key: str, metric: str, states: dict[str, State], now: float
+    ) -> tuple[tuple[float, float] | None, str]:
+        """Use an explicitly mapped packet clock without reviving invalid readings."""
         source = self.sources[key][metric]
         state = states.get(source) if source else None
         if (
@@ -539,16 +581,22 @@ class TireCalibrations:
             or source.partition(".")[0] not in ("sensor", "number", "input_number")
             or state is None
         ):
-            return None
+            return None, "source_missing_or_invalid_domain"
         value = finite_number(state.state)
         if value is None:
-            return None
+            return None, "source_unavailable_or_nonnumeric"
         report_time = state.last_reported.timestamp()
+        if reception_id := self.sources[key][TIRE_LAST_RECEIVED]:
+            reception = states.get(reception_id)
+            timestamp = tire_timestamp(reception.state, now) if reception else None
+            if reception_id.partition(".")[0] != "sensor" or timestamp is None:
+                return None, "reception_timestamp_missing_or_invalid"
+            report_time = timestamp.timestamp()
         if not 0 <= now - report_time <= FRESH_SECONDS:
-            return None
+            return None, "observation_stale_or_future"
         unit = state.attributes.get("unit_of_measurement")
         if unit is not None and not isinstance(unit, str):
-            return None
+            return None, "source_unit_unsupported"
         # Unitless helpers follow the profile, matching tire passthrough.
         profile = self.entry.runtime_data.measurement_system
         converted = (
@@ -557,7 +605,7 @@ class TireCalibrations:
             else temperature_in_profile_units(value, unit, profile)
         )
         if converted is None:
-            return None
+            return None, "source_unit_unsupported"
         if profile != UNIT_SYSTEM_METRIC:
             converted = (
                 converted * 6.894757293168
@@ -569,8 +617,29 @@ class TireCalibrations:
         if not math.isfinite(converted) or (
             converted < 0 if metric == "pressure" else not 0 < converted <= 473.15
         ):
-            return None
-        return converted, report_time
+            return None, "source_value_out_of_range"
+        return (converted, report_time), "ready"
+
+    def availability_reason(
+        self, key: str, states: dict[str, State], now: float, *, deviation: bool
+    ) -> str:
+        """Explain live output availability independently of learning readiness."""
+        if self.error is not None:
+            return "calibration_storage_error"
+        model = self.models[key]
+        if model.pressure is None or model.temperature is None:
+            return "reference_inputs_missing"
+        if deviation:
+            pair, reason = self._read_pair(key, states, now)
+            if pair is None:
+                return reason
+            temperature = pair[1]
+        else:
+            reading, reason = self._read_value(key, "temperature", states, now)
+            if reading is None:
+                return f"temperature_{reason}"
+            temperature = reading[0]
+        return "ready" if model.target(temperature) is not None else "invalid_target"
 
     def states(self) -> dict[str, State]:
         """Take one consistent event-loop snapshot for all tires."""
@@ -606,7 +675,7 @@ class TireCalibrations:
             key
             for key, model in self.models.items()
             if (key == only if only is not None else not model.windows)
-            and all(self.sources[key].values())
+            and all(self.sources[key][metric] for metric in ("pressure", "temperature"))
         }
         if not selected:
             self.history_status = "restored_or_no_complete_source_mappings"
@@ -648,13 +717,18 @@ class TireCalibrations:
         try:
             for index, state in enumerate(history):
                 states[state.entity_id] = state
-                mode_state = states.get(self._mode_id) if self._mode_id else None
-                self._observe(
-                    states,
-                    state.last_updated.timestamp(),
-                    mode_state.state if mode_state else None,
-                    selected,
-                )
+                if (
+                    state.entity_id in (self._mode_id, self.gps_id)
+                    or index + 1 == len(history)
+                    or history[index + 1].last_updated != state.last_updated
+                ):
+                    mode_state = states.get(self._mode_id) if self._mode_id else None
+                    self._observe(
+                        states,
+                        state.last_updated.timestamp(),
+                        mode_state.state if mode_state else None,
+                        selected,
+                    )
                 if index % 256 == 0:
                     await sleep(0)
             self.history_status = "loaded" if history else "no_recorded_history"
@@ -730,6 +804,8 @@ class TireCalibrations:
 
     def diagnostics(self) -> dict[str, Any]:
         """Expose selection and fit decisions without source IDs or GPS fixes."""
+        states = self.states()
+        now = dt_util.utcnow().timestamp()
         return {
             "error": self.error,
             "last_recalibration": dict(self.recalibration),
@@ -772,6 +848,19 @@ class TireCalibrations:
                         default=0,
                     ),
                     "rejected": dict(model.rejected),
+                    "freshness_basis": (
+                        "last_received"
+                        if self.sources[key][TIRE_LAST_RECEIVED]
+                        else "source_report"
+                    ),
+                    "availability": {
+                        "target": self.availability_reason(
+                            key, states, now, deviation=False
+                        ),
+                        "deviation": self.availability_reason(
+                            key, states, now, deviation=True
+                        ),
+                    },
                 }
                 for key, model in self.models.items()
             },
