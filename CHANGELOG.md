@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.2
+
 - Use an explicitly mapped per-tire reception timestamp for adjusted target,
   deviation and stationary learning, so unchanged but received TPMS values do
   not falsely expire or split training windows. Retain strict stale/invalid
