@@ -12,9 +12,10 @@ an RV overview dashboard, and a separate driven-profile analysis widget.
 Notifications, integration-specific triggers and conditions, and physical-device
 discovery are not implemented. No Home Assistant quality tier is claimed.
 
-**Current release: 0.7.1.** Per-tire reference pressure and temperature controls
-add temperature-adjusted targets and signed deviations, with stationary
-temperature-response learning, recalibration and diagnostics. See
+**Current release: 0.7.2.** Temperature-adjusted tire targets, deviations and
+stationary learning now use mapped per-tire reception timestamps, keeping
+unchanged received readings current while preserving invalid-source checks.
+Availability reasons are exposed in diagnostics and sensor attributes. See
 [temperature-adjusted tire targets](docs/FEATURES.md#temperature-adjusted-tire-targets).
 
 A separate driven-profile widget adds terrain/fuel
