@@ -523,8 +523,15 @@ respect explicit HA per-entity unit overrides. The target needs a fresh mapped
 temperature; deviation additionally needs a fresh, time-matched pressure.
 Numeric sensors, numbers, input-number helpers and templates in those domains
 are accepted, just as for tire passthrough. Unitless helpers follow the profile.
-Sources older than 15 minutes or pairs more than 2 minutes apart are not current;
-invalid/missing sources never become zero readings.
+When **Last received** is mapped for that tire, its timestamp supplies the
+observation time for both valid numerical channels, including unchanged values.
+Map a reception sensor only if it confirms a packet containing both pressure
+and temperature for that tire, not unrelated receiver activity. A missing,
+invalid, future or more-than-15-minute-old mapped timestamp makes the derived
+readings unavailable; it never revives invalid numerical sources. Without
+this mapping, individual source reports must be at most 15 minutes old and
+pressure/temperature report times at most 2 minutes apart. Invalid/missing
+sources never become zero readings.
 
 The initial model is an ideal-gas prior using **absolute Kelvin and absolute
 pressure**: `target_gauge = (reference_gauge + atmosphere) *
@@ -548,11 +555,14 @@ movements inside its uncertainty, and unreported travel cannot reliably be
 distinguished. Cooldown restarts after reload/restart.
 
 On first use or source remapping, one Recorder query retrieves only the required
-source, operation-mode and optional GPS histories for the preceding **7 days**.
+source, mapped per-tire reception timestamp, operation-mode and optional GPS
+histories for the preceding **7 days**.
 It runs on Recorder's executor, not the event loop. Calibration then maintains
 bounded local sufficient statistics, at most one coherent pair per **5 minutes**
 and **64 stationary/day segments** per tire; no history query runs on sensor
-updates. Recorder excludes/retention and unchanged reports can leave historical
+updates. Adding or changing a reception mapping rebuilds that tire's timing-
+dependent fit while preserving its reference inputs. Recorder excludes/retention
+and unchanged reports without a reception mapping can leave historical
 gaps; missing evidence is never treated as stationary. Without Recorder or
 usable history, live stationary learning still works with the prior meanwhile.
 Replay is capped at 100,000 selected history states; exceeding it is an explicit

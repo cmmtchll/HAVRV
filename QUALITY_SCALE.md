@@ -78,8 +78,10 @@ implemented integration behavior, not just repository configuration.
   bootstrap and incremental stationary statistics learn a temperature-only
   coefficient with a separate drift term, explicit physical prior and diagnostic
   fit/motion/rejection outcomes. Parked Operations mode, optional mapped GPS
-  movement veto and a 60-minute cooldown gate learning. Current source freshness
-  and pairing checks remain separate from passthrough and existing alarms.
+  movement veto and a 60-minute cooldown gate learning. Freshness uses an
+  explicitly mapped per-tire reception timestamp or individual numerical
+  reports, with live availability reasons covered by tests/test_tire_calibration.py.
+  These checks remain separate from passthrough and existing alarms.
 - Optional Engine, Transmission and Fuel virtual devices with independent
   management sections, numeric/helper/template and textual gear sources,
   profile-unit readings, configurable freshness and optional low/high

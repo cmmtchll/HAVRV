@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Use an explicitly mapped per-tire reception timestamp for adjusted target,
+  deviation and stationary learning, so unchanged but received TPMS values do
+  not falsely expire or split training windows. Retain strict stale/invalid
+  checks, expose live availability reasons, and batch related source updates.
+
 ## 0.7.1
 
 - Add persistent per-tire reference pressure and temperature controls,

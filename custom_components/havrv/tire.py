@@ -17,6 +17,7 @@ from homeassistant.core import (
 )
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_MAIN_REAR_WHEEL_CONFIGURATION,
@@ -43,6 +44,24 @@ from .const import (
 )
 
 TIRE_BATTERY_BOOLEAN_DOMAINS = ("binary_sensor", "input_boolean", "switch")
+
+
+def tire_timestamp(value: object, now: float | None = None) -> datetime | None:
+    """Accept an aware reception timestamp no later than the observation time."""
+    if not isinstance(value, str):
+        return None
+    try:
+        timestamp = dt_util.parse_datetime(value)
+    except ValueError:
+        return None
+    if (
+        timestamp is None
+        or timestamp.utcoffset() is None
+        or timestamp.timestamp()
+        > (dt_util.utcnow().timestamp() if now is None else now)
+    ):
+        return None
+    return timestamp
 
 
 @dataclass(frozen=True)

@@ -13,6 +13,8 @@ dependencies = []
 test = [
     "homeassistant>=2026.10.0b0,<2026.11",
     "pytest-homeassistant-custom-component>=0.13.368,<0.14",
+    # HA 2026.10 test fixtures patch recover_adapter, removed in habluetooth 10.
+    "habluetooth<10",
     "pytest-cov>=6.0.0",
     "ruff>=0.14.0",
     "mypy>=2.3,<3",

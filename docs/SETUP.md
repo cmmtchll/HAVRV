@@ -334,6 +334,13 @@ Map both pressure and temperature to use **Temperature-adjusted pressure
 deviation**; **Temperature-adjusted target pressure** needs only temperature.
 An ideal-gas prior provides a target immediately once the inputs and required
 sources are valid. Negative deviation means actual pressure is below target.
+If the source publishes numerical values only when they change, also map that
+tire's **Last received** timestamp. It must confirm receipt of both current
+pressure and temperature for that specific tire; a receiver-wide heartbeat is
+not sufficient. HAVRV then uses its age (15 minutes maximum), rather than the
+age of the last numerical change, for target/deviation calculation and learning.
+A broken or stopped mapped clock does not fall back to stale numerical values.
+Without that mapping, numerical reports must remain fresh and time-matched.
 
 For learning, explicitly choose Storage or a Campsite mode on **Operations**.
 If you map Operations GPS, valid fresh fixes must not show movement. After a

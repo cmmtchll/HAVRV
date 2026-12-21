@@ -198,6 +198,20 @@ class TireAdjustedSensor(TireTargetEntity, SensorEntity):
             "fit_reason": model.reason,
         }
 
+    @property
+    def capability_attributes(self) -> dict[str, Any]:
+        """Retain the live failure reason even when HA drops unavailable extras."""
+        return {
+            **(super().capability_attributes or {}),
+            **self.extra_state_attributes,
+            "availability_reason": self.controller.availability_reason(
+                self._position.key,
+                self.controller.states(),
+                dt_util.utcnow().timestamp(),
+                deviation=self._key == "adjusted_deviation",
+            ),
+        }
+
 
 class TireRecalibrateButton(TireTargetEntity, ButtonEntity):
     """Rebuild one tire's calibration from eligible history, retaining its inputs."""

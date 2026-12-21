@@ -273,13 +273,26 @@ prediction also requires a temperature source.
 
 Set both **Reference pressure** and **Reference temperature** on that tire's
 device. They are desired inflation inputs, not automatically captured values
-or axle alarm limits. The adjusted target needs a valid mapped temperature no
-older than 15 minutes; deviation also needs pressure reported within 2 minutes
-of that temperature. Check source units, the profile units and any HA entity
-unit overrides. Source passthrough may remain available when a derived reading
-is too stale or unpaired.
+or axle alarm limits. The adjusted target needs valid mapped temperature;
+deviation also needs valid pressure. If **Last received** is mapped for that
+tire, it must be a valid timezone-aware timestamp no older than 15 minutes,
+not in the future, and confirm a packet carrying both channels. Unchanged
+numerical values remain usable while this per-tire clock advances. Do not map
+a receiver-wide heartbeat. Without a reception mapping, each numerical report
+must be at most 15 minutes old, and pressure/temperature report times must be
+within 2 minutes. Check source units, the profile units and any HA entity unit
+overrides. Source passthrough may remain available when a derived reading is too
+stale or unpaired.
 
 Download HAVRV integration diagnostics and inspect `tire_calibration`.
+Each tire's `freshness_basis` identifies `last_received` versus `source_report`;
+`availability.target` and `availability.deviation` explain the live result.
+The sensor's `availability_reason` attribute remains visible while unavailable:
+`reference_inputs_missing`, `pressure_source_unavailable_or_nonnumeric`,
+`temperature_reception_timestamp_missing_or_invalid`,
+`pressure_observation_stale_or_future`, and `source_timestamp_skew` identify
+different failures, not learning readiness. A stopped clock must be fixed at
+the source, not bypassed by repeatedly recalibrating.
 `stationary_reason` explains mode/GPS/cooldown exclusions. Choose Storage or
 a Campsite mode and allow 60 minutes after movement/startup; Driving, Maintenance
 and unknown mode never train. A mapped GPS must remain valid, fresh and accurate
@@ -290,10 +303,15 @@ GPS movement always vetoes parked mode. Do not select parked mode during travel.
 still used. Several natural warming/cooling observations may be needed:
 temperature tracking time almost linearly cannot reliably be separated from
 slow pressure loss. The prior is intentional, not a learned-zero coefficient.
-Recorder must contain the selected sources, Operations mode and mapped GPS
+Recorder must contain the selected numerical sources, any mapped per-tire
+reception timestamp, Operations mode and mapped GPS
 to seed a fit; exclusions, short retention or sparse unchanged reports can
 prevent historical training. The system can learn from future live reports
 without Recorder. `recorder_query_failed` is logged and is not empty success.
+Low temperature spread can legitimately retain the physical prior even after
+freshness is corrected. Small numerical steps can reflect quantized upstream
+pressure or temperature: deviation is always actual minus adjusted target,
+not a smoothed pressure estimate.
 
 The tire's recalibrate button preserves desired inputs and rebuilds only its
 fit from eligible history. It can legitimately obtain the same coefficient.

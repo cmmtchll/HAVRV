@@ -23,6 +23,12 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[test]"
 ```
 
+The test extra bounds `habluetooth<10`: the Home Assistant 2026.10 test plugin
+patches `habluetooth.util.recover_adapter`, which version 10 removed. This is a
+test-environment compatibility constraint, not an integration runtime dependency.
+Keep it aligned with the supported Home Assistant/test-plugin series when
+upgrading; do not bypass the Bluetooth fixture or skip affected tests.
+
 ## Checks
 
 Run these before pushing code or opening/updating a pull request:

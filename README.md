@@ -84,6 +84,8 @@ choose existing entities, and configure optional tank and tire monitoring.
   target, signed actual-minus-target deviation and a recalibration button.
   An explicit ideal-gas prior works immediately; bounded stationary history
   learns the temperature response without redefining the inflation target.
+  An explicitly mapped per-tire reception timestamp keeps unchanged received
+  readings current; diagnostics explain stale, invalid and unpaired inputs.
   Parked Operations mode, GPS movement veto and a 60-minute cooldown gate
   learning, not live calculation. See [tire targets](docs/FEATURES.md#temperature-adjusted-tire-targets).
 - Maps optional cumulative distance, fuel used and engine hours to a **Chassis**
